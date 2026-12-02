@@ -6,8 +6,10 @@ grabbing a vocal for a remix, or just hearing a favorite song in a completely ne
 
 Try it right now, nothing to install: **https://stemsplitter-two.vercel.app**
 
-Upload a song, or just paste a YouTube link, and your separated tracks come back a couple of
-minutes later, ready to download. It's free.
+Upload a song and you get four separate tracks back, ready to download. It's free. The
+splitting happens in your browser, so your song never leaves your computer. The first time,
+your browser downloads the splitter (about 170MB) and keeps it, so later songs start straight
+away. How long a split takes depends on how fast your computer is.
 
 ## Already have Claude Code?
 
@@ -29,46 +31,15 @@ people who want their own private version running locally.
 ### On a Mac, easiest way
 
 Double-click `start.command` in the main folder. First time, it quietly sets everything up on
-its own, no other steps needed, then opens the site. Every time after that it just opens
-straight away. `stop.command` shuts it back down.
+its own, then opens the site. Every time after that it just opens straight away.
+`stop.command` shuts it back down.
 
 ### By hand, on any computer
 
-Two things need to be running at once: the part that actually splits the audio, and the website
-you use to upload songs and download the results.
-
-#### 1. Start the splitter
-
-Open a terminal and run:
-
-```bash
-cd engine
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app:app --host 0.0.0.0 --port 8000
-```
-
-The first run downloads the model that does the actual separating (a few hundred MB), so give
-it a minute or two.
-
-One note if you're on a Mac with Apple Silicon (M1, M2, M3): leave this on the regular
-processor, not the graphics chip. Pushing it onto the graphics chip crashes every job, that's a
-known limitation and not something to try to fix.
-
-#### 2. Start the website
-
-In a second terminal:
+You need Node.js installed. In a terminal:
 
 ```bash
 cd web
-cp .env.local.example .env.local
-```
-
-Open the new `.env.local` file and point it at the splitter you just started
-(`http://localhost:8000`), then:
-
-```bash
 npm install
 npm run dev
 ```
@@ -77,6 +48,11 @@ Open http://localhost:3000 and use it the same way you would the live site.
 
 ## Want to host your own copy for other people to use?
 
-The splitter can be hosted for free (see the `engine` folder, it's ready to go on Hugging Face
-Spaces), and the website can be put up anywhere that hosts a Next.js site, like Vercel. Point
-the website at your hosted splitter and you've got your own link to share.
+Put the `web` folder on any host that runs Next.js, like Vercel. You don't need a server for
+the splitting, because each visitor's browser does its own.
+
+## The `engine` folder
+
+This is the older version, which splits songs on a server. It also takes YouTube links and
+reads each song's BPM and key. The website no longer uses it. See `engine/README.md` if you want
+to run it.
