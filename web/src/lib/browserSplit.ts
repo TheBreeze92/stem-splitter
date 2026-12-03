@@ -4,7 +4,9 @@
 import type { StemName } from "./types";
 
 const SAMPLE_RATE = 44100;
-const MODEL_URL = "https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx";
+// The Mac app sets NEXT_PUBLIC_MODEL_URL to a copy packed inside it, so it works offline.
+const MODEL_URL =
+  process.env.NEXT_PUBLIC_MODEL_URL || "https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx";
 const MODEL_BYTES = 172 * 1024 * 1024; // fallback when the CDN hides Content-Length
 const CACHE_NAME = "stemsplitter-model-v1";
 
@@ -19,6 +21,8 @@ export interface SplitProgress {
 async function loadModel(onDownload: (fraction: number) => void): Promise<{ bytes: ArrayBuffer; downloaded: boolean }> {
   let cache: Cache | null = null;
   try {
+    // A model packed inside the Mac app is already on disk; caching it would only copy it.
+    if (!MODEL_URL.startsWith("http")) throw new Error("local model");
     cache = await caches.open(CACHE_NAME);
     const hit = await cache.match(MODEL_URL);
     if (hit) return { bytes: await hit.arrayBuffer(), downloaded: false };
