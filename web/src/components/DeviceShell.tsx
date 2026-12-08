@@ -10,6 +10,17 @@ import { Waveform } from "./Waveform";
 
 type Playback = ReturnType<typeof useSyncedPlayback>;
 
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 function UploadIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -287,19 +298,16 @@ export function DeviceShell({
         const asset = stems[name];
         if (asset) zip.file(`${trackName}${stamp} - ${name}.${asset.ext}`, asset.blob);
       });
-      const blob = await zip.generateAsync({ type: "blob" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${trackName}${stamp} - stems.zip`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(await zip.generateAsync({ type: "blob" }), `${trackName}${stamp} - stems.zip`);
     } finally {
       setZipping(false);
     }
   }, [ready, zipping, stems, trackName, analysisSuffix]);
+
+  const toggleRecord = useCallback(async () => {
+    const take = await playback.toggleRecord();
+    if (take) saveBlob(take, `${trackName} - performance.wav`);
+  }, [playback, trackName]);
 
   const fileSizeLabel =
     sourceFile && appState !== "idle" ? `${(sourceFile.size / (1024 * 1024)).toFixed(1)} MB` : null;
@@ -366,6 +374,32 @@ export function DeviceShell({
             <span key={i} className="h-1 w-1 rounded-full bg-[var(--screen-line)]" />
           ))}
         </div>
+        <button
+          disabled={!ready}
+          onClick={toggleRecord}
+          aria-pressed={playback.recording}
+          aria-label={playback.recording ? "Stop recording and download" : "Record a performance"}
+          title={playback.recording ? "Stop and download" : "Record what you play"}
+          className={`flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            playback.recording
+              ? "border-[var(--accent)] text-[var(--screen-ink)]"
+              : "border-[var(--screen-line)] text-[var(--screen-ink-dim)] hover:text-[var(--screen-ink)]"
+          }`}
+        >
+          <span
+            className={`h-2 w-2 rounded-full bg-[var(--accent)] ${
+              playback.recording && playback.isPlaying ? "animate-pulse motion-reduce:animate-none" : ""
+            }`}
+          />
+          {playback.recording ? (
+            <>
+              <span className="w-8 text-left tabular-nums">{formatTime(playback.recordedSeconds)}</span>
+              <span className="h-2 w-2 bg-[var(--screen-ink)]" aria-hidden />
+            </>
+          ) : (
+            "rec"
+          )}
+        </button>
       </div>
 
       {/* Button grid */}
