@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import JSZip from "jszip";
 import { AppState, STEM_NAMES, StatusResponse, StemAsset, StemName } from "@/lib/types";
 import { formatTime } from "@/lib/format";
@@ -87,6 +87,20 @@ function BassIcon() {
       <circle cx="7" cy="17" r="4" />
       <path d="M10 14.5L18 4M18 4h-4M18 4v4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+// Keycap shown on a button. Only on devices with a mouse, since phones have no keyboard.
+function KeyCap({ label, inline = false }: { label: string; inline?: boolean }) {
+  return (
+    <kbd
+      aria-hidden
+      className={`pointer-events-none hidden rounded border border-current/30 px-1 font-mono text-[9px] leading-tight font-normal normal-case opacity-70 ${
+        inline ? "pointer-fine:inline-block" : "absolute right-1.5 top-1.5 pointer-fine:block"
+      }`}
+    >
+      {label}
+    </kbd>
   );
 }
 
@@ -309,6 +323,26 @@ export function DeviceShell({
     if (take) saveBlob(take, `${trackName} - performance.wav`);
   }, [playback, trackName]);
 
+  // 1-4 toggle stems, space plays, R records, D downloads. Skipped while
+  // typing or with a modifier held, so cmd+R still reloads the page.
+  useEffect(() => {
+    if (!ready) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if ((e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
+      const key = e.key.toLowerCase();
+      const stem = STEM_NAMES[Number(key) - 1];
+      if (stem) playback.toggleStem(stem);
+      else if (key === " ") playback.togglePlay();
+      else if (key === "r") toggleRecord();
+      else if (key === "d") downloadAll();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ready, playback, toggleRecord, downloadAll]);
+
   const fileSizeLabel =
     sourceFile && appState !== "idle" ? `${(sourceFile.size / (1024 * 1024)).toFixed(1)} MB` : null;
 
@@ -379,6 +413,7 @@ export function DeviceShell({
           onClick={toggleRecord}
           aria-pressed={playback.recording}
           aria-label={playback.recording ? "Stop recording and download" : "Record a performance"}
+          aria-keyshortcuts="R"
           title={playback.recording ? "Stop and download" : "Record what you play"}
           className={`flex h-6 items-center gap-1.5 rounded-full border px-2 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
             playback.recording
@@ -399,12 +434,13 @@ export function DeviceShell({
           ) : (
             "rec"
           )}
+          <KeyCap label="R" inline />
         </button>
       </div>
 
       {/* Button grid */}
       <div className="mt-2 grid grid-cols-5 gap-1.5">
-        {STEM_NAMES.map((name) => {
+        {STEM_NAMES.map((name, i) => {
           const { label, Icon } = STEM_META[name];
           const active = playback.selected.has(name);
           return (
@@ -412,12 +448,14 @@ export function DeviceShell({
               key={name}
               disabled={!ready}
               onClick={() => playback.toggleStem(name)}
-              className={`flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+              aria-keyshortcuts={String(i + 1)}
+              className={`relative flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 active
                   ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]"
                   : "border-[var(--shell-line)] bg-[var(--bg)] text-[var(--ink)]"
               }`}
             >
+              <KeyCap label={String(i + 1)} />
               <Icon />
               {label}
             </button>
@@ -429,16 +467,20 @@ export function DeviceShell({
             disabled={!ready}
             onClick={playback.togglePlay}
             aria-label={playback.isPlaying ? "Pause" : "Play together"}
-            className="flex flex-1 items-center justify-center rounded-xl border border-[var(--shell-line)] bg-[var(--bg)] text-[var(--ink)] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+            aria-keyshortcuts="Space"
+            className="relative flex flex-1 items-center justify-center rounded-xl border border-[var(--shell-line)] bg-[var(--bg)] text-[var(--ink)] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
           >
+            <KeyCap label="␣" />
             {playback.isPlaying ? <PauseIcon /> : <PlayIcon />}
           </button>
           <button
             disabled={!ready || zipping}
             onClick={downloadAll}
             aria-label="Download all as zip"
-            className="flex flex-1 items-center justify-center rounded-xl border border-[var(--shell-line)] bg-[var(--bg)] text-[var(--ink)] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+            aria-keyshortcuts="D"
+            className="relative flex flex-1 items-center justify-center rounded-xl border border-[var(--shell-line)] bg-[var(--bg)] text-[var(--ink)] transition-colors disabled:cursor-not-allowed disabled:opacity-40"
           >
+            <KeyCap label="D" />
             <DownloadIcon />
           </button>
         </div>

@@ -48,6 +48,12 @@ export default function Home() {
         onReset={reset}
       />
 
+      {appState === "results" && (
+        <p className="mt-4 hidden text-xs text-[var(--ink-dim)] pointer-fine:block">
+          Keys: 1 to 4 toggle stems · space plays · R records · D downloads all
+        </p>
+      )}
+
       {(appState === "results" || appState === "error") && (
         <button onClick={reset} className="mt-6 text-sm text-[var(--ink-dim)] underline underline-offset-4 hover:text-[var(--ink)]">
           Split another track
