@@ -2,6 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STEM_NAMES, StemName } from "./types";
+import { PerformanceRecorder, startRecorder } from "./performanceRecorder";
+
+interface MixGraph {
+  ctx: AudioContext;
+  out: GainNode;
+  gains: Record<StemName, GainNode>;
+  sources: WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>;
+}
 
 // Four <audio> elements, one shared transport. Play/pause/seek act on all
 // four together so they stay in sync. `selected` is the set of stems the
@@ -19,6 +27,13 @@ export function useSyncedPlayback() {
     bass: 1,
     melody: 1,
   });
+
+  const [recording, setRecording] = useState(false);
+  const [recordedSeconds, setRecordedSeconds] = useState(0);
+  const graphRef = useRef<MixGraph | null>(null);
+  const recorderRef = useRef<PerformanceRecorder | null>(null);
+  const startingRef = useRef(false);
+  const mixRef = useRef({ volumes, selected });
 
   const leaderName: StemName = "vocals";
   const leaderCleanupRef = useRef<(() => void) | null>(null);
@@ -73,6 +88,11 @@ export function useSyncedPlayback() {
             setDuration(0);
             setIsPlaying(false);
             setSelected(new Set());
+            // The track went away mid-take: drop the take rather than save half of it.
+            recorderRef.current?.stop();
+            recorderRef.current = null;
+            setRecording(false);
+            setRecordedSeconds(0);
           }
         }
       };
@@ -82,18 +102,82 @@ export function useSyncedPlayback() {
     [attachLeader]
   );
 
-  // Apply volume + selection mute to every element whenever either changes.
+  // Volume + selection mute live on per-stem gain nodes, so the recorder
+  // hears exactly what the speakers play.
+  const applyMix = useCallback(() => {
+    const graph = graphRef.current;
+    if (!graph) return;
+    const { volumes, selected } = mixRef.current;
+    STEM_NAMES.forEach((name) => {
+      graph.gains[name].gain.value = selected.size > 0 && !selected.has(name) ? 0 : volumes[name];
+    });
+  }, []);
+
   useEffect(() => {
+    mixRef.current = { volumes, selected };
+    applyMix();
+  }, [volumes, selected, applyMix]);
+
+  // Built on the first click (browsers only start audio after one) and
+  // re-run each time so stems from a newly split track get wired in too.
+  const ensureGraph = useCallback((): MixGraph => {
+    const graph =
+      graphRef.current ??
+      (graphRef.current = (() => {
+        const ctx = new AudioContext();
+        const out = ctx.createGain();
+        out.connect(ctx.destination);
+        const gains = Object.fromEntries(
+          STEM_NAMES.map((name) => {
+            const gain = ctx.createGain();
+            gain.connect(out);
+            return [name, gain];
+          })
+        ) as Record<StemName, GainNode>;
+        return { ctx, out, gains, sources: new WeakMap() };
+      })());
     STEM_NAMES.forEach((name) => {
       const el = refs.current[name];
-      if (!el) return;
-      el.volume = volumes[name];
-      el.muted = selected.size > 0 && !selected.has(name);
+      if (!el || graph.sources.has(el)) return;
+      const source = graph.ctx.createMediaElementSource(el);
+      source.connect(graph.gains[name]);
+      graph.sources.set(el, source);
     });
-  }, [volumes, selected]);
+    applyMix();
+    graph.ctx.resume().catch(() => {});
+    return graph;
+  }, [applyMix]);
+
+  // The tape only runs while the song plays; pausing pauses the take.
+  useEffect(() => {
+    recorderRef.current?.setRunning(isPlaying);
+  }, [isPlaying, recording]);
+
+  // First call arms the recorder, second call stops it and returns the WAV.
+  const toggleRecord = useCallback(async (): Promise<Blob | null> => {
+    const recorder = recorderRef.current;
+    if (recorder) {
+      recorderRef.current = null;
+      setRecording(false);
+      setRecordedSeconds(0);
+      return recorder.stop();
+    }
+    if (startingRef.current) return null;
+    startingRef.current = true;
+    try {
+      const graph = ensureGraph();
+      setRecordedSeconds(0);
+      recorderRef.current = await startRecorder(graph.ctx, graph.out, setRecordedSeconds);
+      setRecording(true);
+    } finally {
+      startingRef.current = false;
+    }
+    return null;
+  }, [ensureGraph]);
 
   const togglePlay = useCallback(() => {
     const willPlay = !isPlaying;
+    if (willPlay) ensureGraph();
     STEM_NAMES.forEach((name) => {
       const el = refs.current[name];
       if (!el) return;
@@ -101,7 +185,7 @@ export function useSyncedPlayback() {
       else el.pause();
     });
     setIsPlaying(willPlay);
-  }, [isPlaying]);
+  }, [isPlaying, ensureGraph]);
 
   const seek = useCallback((t: number) => {
     STEM_NAMES.forEach((name) => {
@@ -136,7 +220,24 @@ export function useSyncedPlayback() {
       setVolume,
       selected,
       toggleStem,
+      recording,
+      recordedSeconds,
+      toggleRecord,
     }),
-    [registerRef, isPlaying, togglePlay, currentTime, duration, seek, volumes, setVolume, selected, toggleStem]
+    [
+      registerRef,
+      isPlaying,
+      togglePlay,
+      currentTime,
+      duration,
+      seek,
+      volumes,
+      setVolume,
+      selected,
+      toggleStem,
+      recording,
+      recordedSeconds,
+      toggleRecord,
+    ]
   );
 }
